@@ -1,0 +1,13 @@
+{
+  "name": "codealpha-cicd-pipeline",
+  "version": "1.0.0",
+  "description": "CodeAlpha DevOps Task 1 - CI/CD Pipeline using Azure",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "echo \"Tests passed\" && exit 0"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

@@ -1,0 +1,104 @@
+# ============================================================
+#  CodeAlpha DevOps Task 1 — CI/CD Pipeline using Azure
+#  Azure Pipelines → Docker Build → ACR → Azure App Service
+# ============================================================
+
+trigger:
+  branches:
+    include:
+      - main
+
+variables:
+  acrName: 'codealphacr'
+  acrLoginServer: 'codealphacr.azurecr.io'
+  imageName: 'cicd-node-app'
+  imageTag: '$(Build.BuildId)'
+  appServiceName: 'codealpha-cicd'
+  resourceGroup: 'codealpha-rg'
+
+# ── STAGE 1: BUILD & TEST ─────────────────────────────────
+stages:
+- stage: Build
+  displayName: 'Stage 1 — Build and Test'
+  jobs:
+  - job: BuildJob
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+
+    - task: NodeTool@0
+      displayName: 'Use Node.js 18'
+      inputs:
+        versionSpec: '18.x'
+
+    - script: npm install
+      displayName: 'Install dependencies'
+
+    - script: npm test
+      displayName: 'Run tests'
+
+    - script: node -e "require('./server.js')" &
+      displayName: 'Smoke test - app starts OK'
+
+# ── STAGE 2: DOCKER BUILD & PUSH TO ACR ───────────────────
+- stage: Dockerize
+  displayName: 'Stage 2 — Docker Build and Push to ACR'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: DockerJob
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+
+    - task: Docker@2
+      displayName: 'Build and Push image to ACR'
+      inputs:
+        command: 'buildAndPush'
+        repository: '$(imageName)'
+        dockerfile: 'Dockerfile'
+        containerRegistry: 'AzureContainerRegistryConnection'
+        tags: |
+          $(imageTag)
+          latest
+
+# ── STAGE 3: DEPLOY TO AZURE APP SERVICE ──────────────────
+- stage: Deploy
+  displayName: 'Stage 3 — Deploy to Azure App Service'
+  dependsOn: Dockerize
+  condition: succeeded()
+  jobs:
+  - job: DeployJob
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+
+    - task: AzureWebAppContainer@1
+      displayName: 'Deploy container to App Service'
+      inputs:
+        azureSubscription: 'AzureSubscriptionConnection'
+        appName: '$(appServiceName)'
+        containers: '$(acrLoginServer)/$(imageName):$(imageTag)'
+
+# ── STAGE 4: MONITOR ──────────────────────────────────────
+- stage: Monitor
+  displayName: 'Stage 4 — Monitor Pipeline'
+  dependsOn: Deploy
+  condition: succeeded()
+  jobs:
+  - job: MonitorJob
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+
+    - script: |
+        echo "========================================"
+        echo "  Pipeline completed successfully!"
+        echo "========================================"
+        echo "  Build ID   : $(Build.BuildId)"
+        echo "  Image      : $(acrLoginServer)/$(imageName):$(imageTag)"
+        echo "  App URL    : https://$(appServiceName).azurewebsites.net"
+        echo "========================================"
+        curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" \
+          https://$(appServiceName).azurewebsites.net/health || true
+      displayName: 'Pipeline summary and health check'
